@@ -98,6 +98,15 @@
         <button class="btn" id="shootBtn"><svg class="ic"><use href="#i-plus"></use></svg>เพิ่ม</button>
       </form>
       <label class="karaoke-only"><input type="checkbox" id="karaokeOnly" checked><span>ค้นเฉพาะเวอร์ชันคาราโอเกะ</span></label>
+      <label class="key-pick"><span>หาคลิปตามคีย์</span>
+        <select id="keyPick">
+          <option value="">คีย์ต้นฉบับ</option>
+          <option value="คีย์ผู้ชาย">คีย์ผู้ชาย</option>
+          <option value="คีย์ผู้หญิง">คีย์ผู้หญิง</option>
+          <option value="ลดคีย์">ลดคีย์</option>
+          <option value="เพิ่มคีย์">เพิ่มคีย์</option>
+        </select>
+      </label>
       <div class="hint muted" id="hint">ลิงก์จะเข้าคิวทันที<span class="sep"></span>ชื่อเพลงจะค้นจาก YouTube ให้เลือก<span class="sep"></span>เล่นตามลำดับที่เพิ่มเข้ามา</div>
       <div class="age-note hidden" id="lockNote">ผู้ดูแลปิดรับเพลงชั่วคราว</div>
       <div class="age-note">วิดีโอที่จำกัดอายุจะไม่สามารถเล่นได้</div>

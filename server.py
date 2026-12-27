@@ -243,6 +243,7 @@ def new_room(key: str, password: dict) -> dict:
         "pos": 0.0,
         "at": time.time(),
         "dur": 0.0,
+        "rate": 1.0,
         "admins": {},
         "guest_invite": "",
         "guest_sessions": {},
@@ -384,6 +385,7 @@ def public_state(room: dict, guest: dict | None = None) -> dict:
             "playing": effective_playing(room),
             "requestedPlaying": room["playing"],
             "revision": room["playback_revision"],
+            "rate": room.get("rate", 1.0),
             "pos": room["pos"],
             "at": room["at"],
             "dur": room["dur"] or (room["now"] or {}).get("duration") or 0,
@@ -863,6 +865,21 @@ def advance(room: dict) -> None:
         room["dur"] = 0
     room["pos"] = 0.0
     room["at"] = time.time()
+    room["rate"] = 1.0
+
+
+def set_rate(room: dict, rate: float) -> None:
+    """Change the current song's speed. Caller holds room["cond"]."""
+    old = room.get("rate", 1.0)
+    if rate == old:
+        return
+    now = time.time()
+    # Re-anchor the position first, or time already played would be rescaled.
+    if effective_playing(room):
+        room["pos"] += max(0.0, now - room["at"]) * old
+    room["at"] = now
+    room["rate"] = rate
+    bump(room)
 
 
 def start_if_idle(room: dict) -> bool:
@@ -1306,6 +1323,7 @@ class Handler(BaseHTTPRequestHandler):
                         room["pos"] = 0.0
                         room["at"] = time.time()
                         room["dur"] = item.get("duration") or 0
+                        room["rate"] = 1.0
                     else:
                         room["queue"].append(item)
                         pos = len(room["queue"])
@@ -1350,6 +1368,26 @@ class Handler(BaseHTTPRequestHandler):
                         )
                     advance(room)
                     bump(room)
+                    state = public_state(room, guest)
+                return self._json(200, state)
+
+            if path == "/wm/rate":
+                room = get_or_die(body.get("room", ""))
+                with room["cond"]:
+                    guest, staff = self._room_participant(room, body)
+                    now = room["now"]
+                    if not now:
+                        return self._json(400, {"error": "ยังไม่มีเพลงกำลังเล่นอยู่"})
+                    if body.get("id") != now["id"]:
+                        return self._json(409, {"error": "เพลงนั้นไม่ได้กำลังเล่น"})
+                    if not staff and guest["id"] != now.get("by"):
+                        return self._json(
+                            403, {"error": "ปรับความเร็วได้เฉพาะเจ้าของเพลง จอใหญ่ หรือผู้ดูแลเท่านั้น"}
+                        )
+                    rate = body.get("rate")
+                    if type(rate) not in (int, float) or not 0.25 <= rate <= 2:
+                        return self._json(400, {"error": "ความเร็วไม่ถูกต้อง"})
+                    set_rate(room, round(float(rate), 2))
                     state = public_state(room, guest)
                 return self._json(200, state)
 
@@ -1737,7 +1775,7 @@ class Handler(BaseHTTPRequestHandler):
         if "pos" in body:
             incoming = max(0.0, position)
             expected = float(room.get("pos") or 0) + (
-                (time.time() - float(room.get("at") or 0)) if room.get("playing") else 0.0
+                (time.time() - float(room.get("at") or 0)) * room.get("rate", 1.0) if room.get("playing") else 0.0
             )
             seek_jump = abs(incoming - expected) > 2.5
             room["pos"] = incoming

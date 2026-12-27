@@ -147,3 +147,12 @@ header.top .brand { font-size: 22px; }
 @media (orientation: landscape) {
   .qr.joinqr { width: min(340px, 100%, 29vh); width: min(340px, 100%, 29dvh); }
 }
+
+/* ปรับความเร็ว และเลือกคีย์ */
+.rate-ctl { display: inline-flex; align-items: center; flex-wrap: wrap; gap: 6px; }
+.rate-ctl [translate="no"] { min-width: 4.6em; justify-content: center; font-variant-numeric: tabular-nums; }
+.now .rate-ctl { display: flex; margin-top: 10px; font-size: 14px; }
+.now .rate-ctl .btn { min-height: 40px; }
+.key-pick { display: flex; align-items: center; gap: 10px; margin: 6px 4px 8px; font-size: 14px; }
+.key-pick select { flex: 1; min-width: 0; min-height: 40px; padding: 6px 10px; font: inherit; color: var(--text); background: var(--panel); border: 1px solid var(--line); border-radius: 10px; }
+.key-pick option { color: #000; background: #fff; }

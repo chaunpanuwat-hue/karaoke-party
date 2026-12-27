@@ -363,6 +363,7 @@
     renderPlayButton();
     $("#cPlay").disabled = !now;
     $("#cSkip").disabled = !now;
+    renderRate();
     const accL = $("#cAcceptLabel");
     if (accL) accL.textContent = window.t(S.accepting === false ? "เปิดรับเพลง" : "หยุดรับเพลง");
 
@@ -424,7 +425,7 @@
     } else if (currentPlayerReady()) {
       try { pos = player.getCurrentTime() || 0; } catch (_) { pos = 0; }
     } else {
-      pos = pb.pos + (running ? Math.max(0, Date.now() / 1000 - pb.at) : 0);
+      pos = pb.pos + (running ? Math.max(0, Date.now() / 1000 - pb.at) * desiredRate() : 0);
     }
     let dur = 0;
     if (playerReady && player.getDuration) {
@@ -528,7 +529,7 @@
   function startPosition() {
     const pb = S.playback;
     const elapsed = !playbackIntent && pb.playing && pb.at ? Math.max(0, Date.now() / 1000 - pb.at) : 0;
-    return Math.max(0, Math.floor((playbackIntent?.pos ?? pb.pos ?? 0) + elapsed));
+    return Math.max(0, Math.floor((playbackIntent?.pos ?? pb.pos ?? 0) + elapsed * desiredRate()));
   }
 
   function muteForPause() {
@@ -677,6 +678,7 @@
             playerReady = true;
             killCaptions();
             player.setVolume(volume);
+            applyRate();
             // เผื่อบางเบราว์เซอร์ต้องการให้ iframe มี allow="autoplay" ชัด ๆ (Safari/iPad) เพิ่มเองอีกครั้ง
             try {
               const frame = $("#stage iframe.plain") || $("#stage") && $("#stage").querySelector("iframe");
@@ -717,6 +719,7 @@
             }
             restorePauseSound();
             hasPlayed = true;
+            applyRate();
             errRetries = 0;
             killCaptions();
             reportPlayback({ pos: currentPosition() });
@@ -730,6 +733,12 @@
               removeTapToPlay();
             }
           }
+        },
+        onPlaybackRateChange: (e) => {
+          // ปรับจากเมนูของ YouTube เอง — ให้ทุกจอเห็นตรงกัน (ไม่นับการเปลี่ยนที่เราสั่งเอง)
+          if (e.target !== player || !currentPlayerReady() || !hasPlayed) return;
+          if (Date.now() - rateSetAt < 1500 || e.data === desiredRate()) return;
+          sendRate(e.data);
         },
         onError: (e) => {
           if (e.target !== player || currentItemId !== S?.now?.id || !wantsPlayback()) return;
@@ -790,6 +799,7 @@
         return;
       }
       if (!nowId) return;
+      applyRate();
       if (wantsPlayback()) {
         if (waitingToPlay()) player.playVideo();
       } else if (!awaitingPause) {
@@ -834,7 +844,7 @@
     if (!currentPlayerReady() || !lastPosSentAt || awaitingPause) return;
     try {
       const t = player.getCurrentTime() || 0;
-      const expected = lastPosSent + (wantsPlayback() ? (Date.now() - lastPosSentAt) / 1000 : 0);
+      const expected = lastPosSent + (wantsPlayback() ? ((Date.now() - lastPosSentAt) / 1000) * desiredRate() : 0);
       if (Math.abs(t - expected) > 2.2) {
         reportPlayback({ pos: t, dur: player.getDuration() || 0 });
         lastPosSent = t;
@@ -881,6 +891,63 @@
       reportPlayback({ ended: true });
     } catch (_) {}
   }, 1500);
+
+  // ---- ความเร็ว ----
+  // ตัวเล่น YouTube ปรับได้เป็นขั้น และเสียงยังอยู่คีย์เดิม (เปลี่ยนคีย์ไม่ได้)
+  const RATE_STEPS = [0.5, 0.75, 1, 1.25, 1.5];
+  let rateSetAt = 0;
+
+  function desiredRate() {
+    return Number(S?.playback.rate) || 1;
+  }
+
+  function sendRate(rate) {
+    if (!S?.now) return;
+    post("/wm/rate", { id: S.now.id, rate }).catch(() => {});
+  }
+
+  function applyRate() {
+    if (!currentPlayerReady() || typeof player.setPlaybackRate !== "function") return;
+    try {
+      const want = desiredRate();
+      const current = player.getPlaybackRate();
+      if (current === want) return;
+      if (want !== 1 && player.getPlayerState() === YT.PlayerState.PLAYING) {
+        const available = player.getAvailablePlaybackRates();
+        if (available && !available.includes(want)) {
+          toast("คลิปนี้ปรับความเร็วระดับนี้ไม่ได้", "err");
+          sendRate(current);
+          return;
+        }
+      }
+      rateSetAt = Date.now();
+      player.setPlaybackRate(want);
+    } catch (_) {}
+  }
+
+  let shownRate = 1;
+  function renderRate() {
+    const rate = desiredRate();
+    // ตัวเล่นแบบง่าย (โหลด API ไม่ได้) เปลี่ยนความเร็วไม่ได้
+    if (player?.plain && rate !== 1) sendRate(1);
+    const off = !S?.now || !!player?.plain;
+    $("#cRate").textContent = rate + "×";
+    $("#cSlow").disabled = off || rate <= RATE_STEPS[0];
+    $("#cFast").disabled = off || rate >= RATE_STEPS[RATE_STEPS.length - 1];
+    $("#cRate").disabled = off || rate === 1;
+    if (rate !== shownRate) {
+      shownRate = rate;
+      toast(window.t("ความเร็ว") + " " + rate + "×");
+    }
+  }
+
+  function stepRate(direction) {
+    const rate = desiredRate();
+    const next = direction > 0
+      ? RATE_STEPS.find((r) => r > rate)
+      : [...RATE_STEPS].reverse().find((r) => r < rate);
+    if (next) sendRate(next);
+  }
 
   // ---- เสียง ----
   // ปุ่ม +/- ของแอปต้องเริ่มจาก "ระดับเสียงจริงของ YouTube" เสมอ เพราะผู้ใช้อาจปรับเสียง
@@ -985,6 +1052,9 @@
     } catch (_) {}
   };
   $("#cRestart").onclick = restart;
+  $("#cSlow").onclick = () => stepRate(-1);
+  $("#cRate").onclick = () => sendRate(1);
+  $("#cFast").onclick = () => stepRate(1);
   $("#cVolUp").onclick = () => adjustVolume(10);
   $("#cVolDown").onclick = () => adjustVolume(-10);
   // ---- เต็มจอ: เข้า/ออกได้จากปุ่มเราเสมอ (ป้ายสลับตามสถานะจริง รวม F11) ----

@@ -120,7 +120,9 @@
     const q = $("#q").value.trim();
     if (!q) return;
     if (looksLikeLink(q)) return add({ url: q });
-    const term = $("#karaokeOnly").checked && !/คาราโอเกะ|karaoke/i.test(q) ? q + " คาราโอเกะ" : q;
+    let term = $("#karaokeOnly").checked && !/คาราโอเกะ|karaoke/i.test(q) ? q + " คาราโอเกะ" : q;
+    // เปลี่ยนคีย์เสียงในตัวเล่นไม่ได้ — ค้นหาคลิปที่ทำคีย์นั้นไว้แทน
+    if ($("#keyPick").value) term += " " + $("#keyPick").value;
     $("#shootBtn").disabled = true;
     $("#results").innerHTML = `<div class="muted search-note">${window.t("กำลังค้นใน YouTube…")}</div>`;
     if (window.translatePage) window.translatePage();
@@ -141,6 +143,11 @@
       toast(err.message, "err");
     }
     $("#shootBtn").disabled = false;
+  };
+
+  $("#keyPick").onchange = () => {
+    const q = $("#q").value.trim();
+    if (q && !looksLikeLink(q) && $("#results").firstElementChild) $("#shootForm").requestSubmit();
   };
 
   $("#results").onclick = (e) => {
@@ -167,6 +174,30 @@
   let lastSkipSeen = 0;
   let lastNowKey = null;
 
+  const RATE_STEPS = [0.5, 0.75, 1, 1.25, 1.5];
+
+  // อัปเดตเฉพาะตัวเลขความเร็วและสถานะปุ่ม (ไม่สร้างกล่องใหม่)
+  function updateRate() {
+    const label = $("#rateNow");
+    if (!label || !S) return;
+    const rate = S.playback.rate || 1;
+    label.textContent = rate + "×";
+    label.disabled = rate === 1;
+    $('[data-rate="-1"]').disabled = rate <= RATE_STEPS[0];
+    $('[data-rate="1"]').disabled = rate >= RATE_STEPS[RATE_STEPS.length - 1];
+  }
+
+  async function changeRate(direction) {
+    if (!S || !S.now) return;
+    const rate = S.playback.rate || 1;
+    const next = direction > 0 ? RATE_STEPS.find((r) => r > rate)
+      : direction < 0 ? [...RATE_STEPS].reverse().find((r) => r < rate) : 1;
+    if (!next) return;
+    const state = await api("/wm/rate", { room: ROOM, role: queueRole(), id: S.now.id, rate: next });
+    S.playback = state.playback;
+    updateRate();
+  }
+
   // อัปเดตเฉพาะข้อความสถานะ "กำลังเล่น / หยุดอยู่" (ไม่แตะลูบาร์/โครงสร้างเดิม)
   function updatePlayStateText() {
     const sp = $("#playStateText");
@@ -187,6 +218,7 @@
       : `empty|${S.hostActive ? 1 : 0}`;
     if (lastNowKey === key && el.firstElementChild) {
       updatePlayStateText();
+      updateRate();
       return;
     }
     lastNowKey = key;
@@ -195,12 +227,21 @@
           ${songRow(S.now, S.now.mine || isStaff
             ? `<div class="tools"><button class="btn small ghost" data-skip="${esc(S.now.id)}"><svg class="ic solid"><use href="#i-skip"></use></svg>ข้าม</button></div>`
             : "")}
+          ${S.now.mine || isStaff
+            ? `<div class="rate-ctl" role="group" aria-label="${window.t("ความเร็วเพลง")}">
+                <span class="muted">${window.t("ความเร็ว")}</span>
+                <button class="btn small ghost" type="button" data-rate="-1">${window.t("ช้าลง")}</button>
+                <button class="btn small ghost" type="button" data-rate="0" id="rateNow" title="${window.t("กลับเป็นความเร็วปกติ")}" translate="no"></button>
+                <button class="btn small ghost" type="button" data-rate="1">${window.t("เร็วขึ้น")}</button>
+              </div>`
+            : ""}
           <div class="bar"><i id="prog"></i></div>
           <div class="row muted"><span id="pos"></span><span id="playStateText">${window.t(S.playback.playing ? "กำลังเล่น" : "หยุดอยู่")}${S.hostActive ? "" : '<span class="sep"></span>' + window.t("ยังไม่มีจอใหญ่")}</span></div>
         </div>`;
     } else {
       el.innerHTML = `<div class="empty muted">${window.t(S.hostActive ? "ยังไม่มีเพลงในตอนนี้" : "ยังไม่มีจอใหญ่ เพลงจะรออยู่ในคิว")}</div>`;
     }
+    updateRate();
   }
 
   function render() {
@@ -277,7 +318,7 @@
     const pb = S.playback;
     // นับเวลาเฉพาะตอนที่จอใหญ่กำลังเล่นจริงเท่านั้น
     const running = pb.playing && S.hostActive !== false;
-    const pos = pb.pos + (running ? Math.max(0, Date.now() / 1000 - pb.at) : 0);
+    const pos = pb.pos + (running ? Math.max(0, Date.now() / 1000 - pb.at) * (pb.rate || 1) : 0);
     const dur = pb.dur || S.now.duration || 0;
     const capped = dur ? Math.min(pos, dur) : pos;
     const prog = $("#prog"), p = $("#pos");
@@ -289,7 +330,9 @@
   document.body.addEventListener("click", async (e) => {
     const rm = e.target.closest("[data-remove]"), sk = e.target.closest("[data-skip]");
     const mv = e.target.closest("[data-move]"), c = e.target.closest("[data-cmd]"), ad = e.target.closest("[data-admin]");
+    const rt = e.target.closest("[data-rate]");
     try {
+      if (rt) await changeRate(Number(rt.dataset.rate));
       if (mv) await api("/wm/host/move", { room: ROOM, role: "admin", id: mv.dataset.id, to: mv.dataset.move });
       if (c) await cmd({ action: c.dataset.cmd });
       if (ad && ad.dataset.admin === "skip" && S && S.now) {

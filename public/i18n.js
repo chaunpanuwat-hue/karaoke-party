@@ -17,6 +17,20 @@
   // ---- ดิกชันนารี: ไทย -> อังกฤษ (key = ข้อความไทยที่ใช้จริงในเว็บ) ----
   const MAP = {
     // ร้องข้ามปี
+    "ความเร็ว": "Speed",
+    "ความเร็วเพลง": "Playback speed",
+    "ช้าลง": "Slower",
+    "เร็วขึ้น": "Faster",
+    "กลับเป็นความเร็วปกติ": "Back to normal speed",
+    "คลิปนี้ปรับความเร็วระดับนี้ไม่ได้": "This video does not support that speed",
+    "ความเร็วไม่ถูกต้อง": "Invalid speed",
+    "ปรับความเร็วได้เฉพาะเจ้าของเพลง จอใหญ่ หรือผู้ดูแลเท่านั้น": "Only the song owner, the big screen or an admin can change the speed",
+    "หาคลิปตามคีย์": "Find a video by key",
+    "คีย์ต้นฉบับ": "Original key",
+    "คีย์ผู้ชาย": "Male key",
+    "คีย์ผู้หญิง": "Female key",
+    "ลดคีย์": "Lower key",
+    "เพิ่มคีย์": "Higher key",
     "อีกเท่านี้ถึงปีใหม่": "Countdown to New Year",
     "สวัสดีปีใหม่": "Happy New Year",
     "วัน": "days",
